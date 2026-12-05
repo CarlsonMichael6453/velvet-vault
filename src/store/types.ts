@@ -69,6 +69,8 @@ export type PendingWheel = {
 export type SaveState = {
   version: 1;
   ageConfirmed: boolean;
+  /** The player said they are under 18. The age gate stays closed on this device. */
+  ageBlocked: boolean;
   welcomed: boolean;
   coins: number;
   xp: number;
@@ -109,6 +111,21 @@ export type SaveState = {
   seasonPremium: boolean;
   seasonFreeClaimed: number[];
   seasonPremiumClaimed: number[];
+  /** The player's monthly cap on real-money purchases, in list-price US dollars. Null means no cap. */
+  spendLimit: number | null;
+  /** A raise or removal of the cap that is waiting out its cool-off. */
+  spendLimitPending: SpendLimitChange | null;
+  /** `YYYY-MM` that spentThisMonth belongs to. */
+  spendMonth: string | null;
+  /** List-price dollars spent on purchases during spendMonth. */
+  spentThisMonth: number;
+};
+
+export type SpendLimitChange = {
+  /** The new cap, or null to remove it. */
+  limit: number | null;
+  /** Epoch ms when it takes effect. */
+  activeAt: number;
 };
 
 export type Notice = { title: string; detail: string };

@@ -7,18 +7,27 @@ import { BACKGROUNDS } from '../src/theme/backgrounds';
 import { STYLES } from '../src/theme/styles';
 import { THEMES } from '../src/theme/themes';
 import { drawResult, quickPick, scoreTicket, scoreTickets } from '../src/games/lottery/draw';
-import { evaluateLine, evaluateSpin, spinGrid } from '../src/games/slots/engine';
+import { FREE_SPIN_CAP, evaluateLine, evaluateSpin, spinGrid, type Machine } from '../src/games/slots/engine';
 import { MACHINES } from '../src/games/slots/machines';
+import { machineRtp } from '../src/games/slots/math';
 import { mulberry32 } from '../src/lib/random';
 import {
+  SPEND_LIMIT_COOL_OFF_MS,
+  activeSpendLimit,
   buyScratch,
   buyThemeWithCoins,
+  checkSpend,
   claimDaily,
   confirmAge,
   creditSlotWin,
+  denyAge,
   freshSave,
+  hydrateSave,
   purchaseDraw,
+  recordSpend,
+  setSpendLimit,
   settleScratch,
+  spentThisMonth,
   wagerSpin,
 } from '../src/store/logic';
 
@@ -97,6 +106,55 @@ function testWallet() {
   assert.equal(againTheme.ok, false);
 }
 
+function testAgeGate() {
+  const blocked = denyAge(freshSave()).save;
+  assert.equal(blocked.ageBlocked, true);
+  assert.equal(confirmAge(blocked).ok, false);
+  const reloaded = hydrateSave(JSON.parse(JSON.stringify(blocked)));
+  assert.equal(reloaded.ageBlocked, true, 'an under-18 answer survives a reload');
+  assert.equal(reloaded.ageConfirmed, false);
+}
+
+function testSpendLimit() {
+  const clock = { today: '2026-12-05', now: 1_800_000_000_000 };
+  const later = { ...clock, now: clock.now + SPEND_LIMIT_COOL_OFF_MS };
+  let save = confirmAge(freshSave()).save;
+  assert.equal(checkSpend(save, 49.99, clock).ok, true, 'no limit by default');
+
+  save = setSpendLimit(save, 25, clock).save;
+  assert.equal(activeSpendLimit(save, clock.now), 25, 'a first limit applies at once');
+  save = recordSpend(save, 19.99, clock);
+  assert.equal(spentThisMonth(save, clock.today), 19.99);
+  assert.equal(checkSpend(save, 4.99, clock).ok, true);
+  assert.equal(checkSpend(save, 9.99, clock).ok, false, 'a purchase past the limit is refused');
+
+  const raised = setSpendLimit(save, 100, clock).save;
+  assert.equal(activeSpendLimit(raised, clock.now), 25, 'a raise waits out the cool-off');
+  assert.equal(checkSpend(raised, 9.99, clock).ok, false);
+  assert.equal(activeSpendLimit(raised, later.now), 100);
+  assert.equal(checkSpend(raised, 9.99, later).ok, true);
+
+  const kept = setSpendLimit(raised, 25, clock);
+  assert.equal(kept.save.spendLimitPending, null, 'choosing the current limit cancels a waiting raise');
+  assert.equal(kept.notices.length, 1);
+
+  const lowered = setSpendLimit(raised, 10, clock).save;
+  assert.equal(lowered.spendLimitPending, null, 'lowering cancels a waiting raise');
+  assert.equal(activeSpendLimit(lowered, later.now), 10);
+
+  const off = setSpendLimit(lowered, 0, clock).save;
+  assert.equal(checkSpend(off, 0.99, clock).ok, false, 'a $0 limit turns purchases off');
+
+  const nextMonth = { today: '2027-01-01', now: clock.now + 30 * 86_400_000 };
+  assert.equal(spentThisMonth(save, nextMonth.today), 0, 'the tally starts over each month');
+  assert.equal(checkSpend(save, 24.99, nextMonth).ok, true);
+
+  const removed = setSpendLimit(save, null, clock).save;
+  assert.equal(activeSpendLimit(removed, clock.now), 25, 'removing the limit waits too');
+  assert.equal(activeSpendLimit(removed, later.now), null);
+  assert.deepEqual(hydrateSave(JSON.parse(JSON.stringify(removed))).spendLimitPending, removed.spendLimitPending);
+}
+
 function testScratchDeterministic() {
   const def = SCRATCH_TICKETS[0];
   const a = presentTicket(def, 42);
@@ -150,52 +208,62 @@ function testDrawJackpot() {
   assert.equal(many.scores.length, 2);
 }
 
-function simulateSlots() {
-  const spins = 40_000;
-  const results: { name: string; rtp: number }[] = [];
-  console.log('\nSlot RTP (base game, free spins included)');
-  for (const machine of MACHINES) {
-    const rng = mulberry32(9000 + machine.reels * 100 + machine.levelRequired);
-    const bet = machine.paylines.length * 10;
-    let wagered = 0;
-    let won = 0;
-    let hits = 0;
-    let big = 0;
-    let features = 0;
-    let freeLeft = 0;
-    let freeMult = 1;
-    let freeBet = bet;
-    for (let i = 0; i < spins; i++) {
-      const isFree = freeLeft > 0;
-      const spinBet = isFree ? freeBet : bet;
-      if (!isFree) wagered += bet;
-      else freeLeft -= 1;
-      const grid = spinGrid(machine, rng);
-      const result = evaluateSpin(machine, grid, spinBet, isFree ? freeMult : 1);
-      if (result.totalWin > 0) {
-        hits += 1;
-        won += result.totalWin;
-        if (result.totalWin / spinBet >= 10) big += 1;
+/** Spread of one paid spin's result, in total bets, that each volatility label allows. */
+const VOLATILITY_BANDS: Record<Machine['volatility'], [number, number]> = {
+  Low: [0, 3],
+  Medium: [3, 5],
+  High: [5, Infinity],
+};
+
+/** Plays paid spins and credits each free-spin round to the spin that started it, as SlotScreen does. */
+function simulateMachine(machine: Machine, spins: number, rng: () => number) {
+  const bet = machine.paylines.length * 10;
+  let sum = 0;
+  let squares = 0;
+  let hits = 0;
+  for (let i = 0; i < spins; i++) {
+    const paid = evaluateSpin(machine, spinGrid(machine, rng), bet);
+    let won = paid.totalWin;
+    let left = Math.min(FREE_SPIN_CAP, paid.freeSpinsAwarded);
+    let multiplier = paid.freeSpinsAwarded > 0 ? Math.max(1, paid.awardedMultiplier) : 1;
+    while (left > 0) {
+      left -= 1;
+      const free = evaluateSpin(machine, spinGrid(machine, rng), bet, multiplier);
+      won += free.totalWin;
+      if (free.freeSpinsAwarded > 0) {
+        left = Math.min(FREE_SPIN_CAP, left + free.freeSpinsAwarded);
+        multiplier = Math.max(multiplier, free.awardedMultiplier);
       }
-      if (result.freeSpinsAwarded > 0) {
-        features += 1;
-        freeLeft = Math.min(18, freeLeft + result.freeSpinsAwarded);
-        freeMult = Math.max(freeMult, result.awardedMultiplier);
-        freeBet = spinBet;
-      }
-      if (freeLeft <= 0) freeMult = 1;
     }
-    const rtp = won / wagered;
-    const hitRate = hits / spins;
-    const bigRate = big / spins;
-    const featureRate = features / spins;
-    console.log(
-      `${machine.name.padEnd(20)} RTP ${(rtp * 100).toFixed(1)}%  hit ${(hitRate * 100).toFixed(1)}%  big ${(bigRate * 100).toFixed(2)}%  feature ${(featureRate * 100).toFixed(2)}%`,
-    );
-    results.push({ name: machine.name, rtp });
+    const result = won / bet;
+    sum += result;
+    squares += result * result;
+    if (won > 0) hits += 1;
   }
-  for (const result of results) {
-    assert.ok(result.rtp > 0.88 && result.rtp < 1.08, `${result.name} RTP ${result.rtp} out of band`);
+  const mean = sum / spins;
+  return { rtp: mean, sd: Math.sqrt(Math.max(0, squares / spins - mean * mean)), hitRate: hits / spins };
+}
+
+function checkSlots() {
+  const spins = 300_000;
+  console.log('\nSlots: exact return, and spread of one paid spin from a long simulation');
+  const signatures = new Set<string>();
+  for (const machine of MACHINES) {
+    const rtp = machineRtp(machine);
+    const sim = simulateMachine(machine, spins, mulberry32(9000 + machine.reels * 100 + machine.levelRequired));
+    console.log(
+      `${machine.name.padEnd(20)} RTP ${(rtp.total * 100).toFixed(2)}%  free spins ${(rtp.freeSpins * 100).toFixed(1)}%  feature 1 in ${Math.round(1 / rtp.featureChance)}  hit ${(sim.hitRate * 100).toFixed(1)}%  SD ${sim.sd.toFixed(2)} (${machine.volatility})`,
+    );
+    assert.ok(rtp.total >= 0.94 && rtp.total <= 0.98, `${machine.name} returns ${(rtp.total * 100).toFixed(2)}%, outside 94% to 98%`);
+    assert.ok(
+      Math.abs(sim.rtp - rtp.total) < (4 * sim.sd) / Math.sqrt(spins),
+      `${machine.name} simulated ${(sim.rtp * 100).toFixed(2)}% but the exact return is ${(rtp.total * 100).toFixed(2)}%`,
+    );
+    const [low, high] = VOLATILITY_BANDS[machine.volatility];
+    assert.ok(sim.sd >= low && sim.sd < high, `${machine.name} is labeled ${machine.volatility} but one spin's SD is ${sim.sd.toFixed(2)} total bets`);
+    const signature = JSON.stringify([machine.reels, machine.freeSpinBonus, machine.symbols.map((symbol) => [symbol.weight, symbol.payouts])]);
+    assert.ok(!signatures.has(signature), `${machine.name} has the same math as another machine`);
+    signatures.add(signature);
   }
 }
 
@@ -295,10 +363,12 @@ function reportLevels() {
 
 testLines();
 testWallet();
+testAgeGate();
+testSpendLimit();
 testScratchDeterministic();
 testDrawJackpot();
 testCatalog();
 reportScratch();
-simulateSlots();
+checkSlots();
 reportLevels();
 console.log('\nAll economy checks passed.');
