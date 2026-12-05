@@ -2,9 +2,12 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { FEEDBACK_EMAIL } from '@/src/config';
 import { Card, Display, GhostButton, LegalLine, Muted, Screen } from '@/src/components/ui';
 import { RESPONSIBLE } from '@/src/content/copy';
+import { formatUsd, plural, todayKey } from '@/src/lib/format';
 import { useGame } from '@/src/store/gameStore';
+import { activeSpendLimit, spentThisMonth, waitingSpendLimit } from '@/src/store/logic';
 import { useTheme } from '@/src/theme/useTheme';
 
 export default function SettingsScreen() {
@@ -36,9 +39,10 @@ export default function SettingsScreen() {
       {RESPONSIBLE.map((line) => (
         <Text key={line} style={[styles.line, { color: theme.colors.text }]}>{line}</Text>
       ))}
-      <Muted>Velvet Vault is simulated gambling for ages 18 and older. It is the sort of game stores rate 17+ for frequent simulated gambling. Coins have no cash value.</Muted>
+      <SpendLimitCard />
+      <Muted>Velvet Vault is simulated gambling for ages 18 and older. Apple rates apps with frequent simulated gambling 18+. Coins have no cash value.</Muted>
       <View style={{ marginTop: 12, gap: 8 }}>
-        <GhostButton label="Send feedback" onPress={() => router.push('/feedback')} />
+        {FEEDBACK_EMAIL ? <GhostButton label="Send feedback" onPress={() => router.push('/feedback')} /> : null}
         <GhostButton label="Read the full notice" onPress={() => router.push('/legal')} />
       </View>
       <Text style={[styles.section, { color: theme.colors.gold }]}>This device</Text>
@@ -81,6 +85,55 @@ export default function SettingsScreen() {
   );
 }
 
+const LIMIT_CHOICES: { label: string; value: number | null }[] = [
+  { label: 'No limit', value: null },
+  { label: '$10', value: 10 },
+  { label: '$25', value: 25 },
+  { label: '$50', value: 50 },
+  { label: '$100', value: 100 },
+  { label: 'No purchases', value: 0 },
+];
+
+function SpendLimitCard() {
+  const theme = useTheme();
+  const save = useGame((state) => state.save);
+  const now = Date.now();
+  const limit = activeSpendLimit(save, now);
+  const waiting = waitingSpendLimit(save, now);
+  const spent = spentThisMonth(save, todayKey());
+  const hoursLeft = waiting ? Math.max(1, Math.ceil((waiting.activeAt - now) / 3_600_000)) : 0;
+  return (
+    <Card>
+      <Text style={{ color: theme.colors.text, fontFamily: 'Outfit_600SemiBold', fontSize: 16 }}>Monthly spending limit</Text>
+      <Text style={{ color: theme.colors.gold, fontFamily: 'Outfit_500Medium', fontSize: 14, marginTop: 4 }}>
+        {limit === null ? 'No limit' : limit === 0 ? 'Purchases are off' : `${formatUsd(limit)} a month`} · {formatUsd(spent)} spent this month
+      </Text>
+      {waiting ? (
+        <Muted>
+          {waiting.limit === null ? 'The limit comes off' : waiting.limit === 0 ? 'Purchases turn off' : `The limit moves to ${formatUsd(waiting.limit)}`} in about {plural(hoursLeft, 'hour')}.
+        </Muted>
+      ) : null}
+      <View style={styles.chips}>
+        {LIMIT_CHOICES.map((choice) => {
+          const on = choice.value === limit;
+          return (
+            <Pressable
+              key={choice.label}
+              accessibilityRole="button"
+              accessibilityState={{ selected: on }}
+              onPress={() => useGame.getState().setSpendLimit(choice.value)}
+              style={[styles.chip, { borderColor: on ? theme.colors.gold : theme.colors.cardBorder, backgroundColor: on ? theme.colors.card : 'transparent' }]}
+            >
+              <Text style={{ color: on ? theme.colors.gold : theme.colors.text, fontFamily: 'Outfit_600SemiBold', fontSize: 13 }}>{choice.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <Muted>Covers every purchase in the app at its list price. Lowering the limit works at once. Raising or removing it waits 24 hours. Tap your current limit to cancel a waiting change.</Muted>
+    </Card>
+  );
+}
+
 function Row({ label, value, onPress }: { label: string; value: boolean; onPress: () => void }) {
   const theme = useTheme();
   return (
@@ -101,4 +154,6 @@ const styles = StyleSheet.create({
   section: { fontFamily: 'Cinzel_700Bold', fontSize: 18, marginTop: 18, marginBottom: 8 },
   line: { fontFamily: 'Outfit_400Regular', fontSize: 14, lineHeight: 20, marginBottom: 8 },
   version: { fontFamily: 'Outfit_400Regular', fontSize: 12, marginTop: 16 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12, marginBottom: 10 },
+  chip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 8 },
 });

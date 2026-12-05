@@ -10,7 +10,7 @@ import { COIN_PRODUCTS, celebrationTier, coinPackPremium, getProduct, type Produ
 import { formatCoins, todayKey } from '@/src/lib/format';
 import { playCelebration } from '@/src/services/audio';
 import { buzz } from '@/src/services/haptics';
-import { iap } from '@/src/services/iap';
+import { checkout } from '@/src/services/checkout';
 import { vipFor } from '@/src/store/logic';
 import { useGame } from '@/src/store/gameStore';
 import { useTheme } from '@/src/theme/useTheme';
@@ -32,7 +32,7 @@ export default function ShopScreen() {
   async function confirm() {
     if (!pending) return;
     setBusy(true);
-    const purchase = await iap.purchase(pending.id);
+    const purchase = await checkout(pending.id);
     setBusy(false);
     if (!purchase.ok) {
       setStatus(purchase.error ?? 'The mock store cancelled the purchase.');

@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
-import { getProduct } from '@/src/data/products';
+import { getProduct, usdPrice } from '@/src/data/products';
 import { iap } from '@/src/services/iap';
 import { levelFromXp } from '@/src/data/economy';
 import type { DrawResult, Ticket } from '@/src/games/lottery/draw';
@@ -18,6 +18,7 @@ import {
   buyScratch,
   buyStyleWithCoins,
   buyThemeWithCoins,
+  checkSpend,
   claimAd,
   claimDaily,
   claimHourly,
@@ -25,6 +26,7 @@ import {
   claimSeasonDay,
   confirmAge,
   creditSlotWin,
+  denyAge,
   freshSave,
   grantProduct,
   hydrateSave,
@@ -33,8 +35,10 @@ import {
   restoreSeasonReceipt,
   purchaseDraw,
   recordFreeSpin,
+  recordSpend,
   resetSave,
   setFreeSpin,
+  setSpendLimit,
   settleDraw,
   settleScratch,
   settleWheel,
@@ -53,6 +57,7 @@ type Store = {
   setHydrated: () => void;
   dismissNotice: (id: string) => void;
   confirmAge: () => Result;
+  denyAge: () => Result;
   updateSettings: (patch: Partial<SaveState['settings']>) => void;
   wagerSpin: (machineId: string, bet: number) => Result;
   recordFreeSpin: () => Result;
@@ -77,6 +82,11 @@ type Store = {
   restorePurchases: () => Promise<{ ok: boolean; count: number; message: string }>;
   claimAd: () => Result;
   claimSeasonDay: (day: number, track: 'free' | 'premium') => Result;
+  setSpendLimit: (limit: number | null) => Result;
+  /** Whether the player's monthly limit allows buying this product now. */
+  checkSpend: (productId: string) => Result;
+  /** Count a completed store purchase toward this month's spending. */
+  recordSpend: (productId: string) => void;
   replaceSave: (save: SaveState) => void;
   resetProgress: () => void;
   bumpSession: () => void;
@@ -122,6 +132,7 @@ export const useGame = create<Store>()(
         setHydrated: () => set({ hydrated: true }),
         dismissNotice: (id) => set((state) => ({ notices: state.notices.filter((notice) => notice.id !== id) })),
         confirmAge: () => commit(confirmAge(get().save)),
+        denyAge: () => commit(denyAge(get().save)),
         updateSettings: (patch) =>
           set((state) => ({
             save: { ...state.save, updatedAt: Date.now(), settings: { ...state.save.settings, ...patch } },
@@ -219,10 +230,36 @@ export const useGame = create<Store>()(
         },
         claimAd: () => commit(claimAd(get().save)),
         claimSeasonDay: (day, track) => commit(claimSeasonDay(get().save, day, track)),
-        replaceSave: (save) => set({ save: hydrateSave(save) }),
+        setSpendLimit: (limit) => commit(setSpendLimit(get().save, limit)),
+        checkSpend: (productId) => {
+          const product = getProduct(productId);
+          if (!product) return { ok: false, save: get().save, notices: [], error: 'Unknown product.' };
+          return checkSpend(get().save, usdPrice(product.priceString));
+        },
+        recordSpend: (productId) => {
+          const product = getProduct(productId);
+          if (!product) return;
+          set((state) => ({ save: { ...recordSpend(state.save, usdPrice(product.priceString)), updatedAt: Date.now() } }));
+        },
+        replaceSave: (save) =>
+          set((state) => {
+            const next = hydrateSave(save);
+            // A cloud save never reopens an age gate this device already closed.
+            return { save: state.save.ageBlocked ? { ...next, ageBlocked: true, ageConfirmed: false } : next };
+          }),
         resetProgress: () =>
           set((state) => ({
-            save: { ...resetSave(), sessions: state.save.sessions, reviewPromptOn: state.save.reviewPromptOn, updatedAt: Date.now() },
+            save: {
+              ...resetSave(),
+              sessions: state.save.sessions,
+              reviewPromptOn: state.save.reviewPromptOn,
+              // A reset starts the game over, not the player's spending limit or this month's tally.
+              spendLimit: state.save.spendLimit,
+              spendLimitPending: state.save.spendLimitPending,
+              spendMonth: state.save.spendMonth,
+              spentThisMonth: state.save.spentThisMonth,
+              updatedAt: Date.now(),
+            },
             notices: [],
           })),
         bumpSession: () => set((state) => ({ save: { ...state.save, sessions: state.save.sessions + 1 } })),

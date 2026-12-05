@@ -18,11 +18,11 @@ const SECTIONS = [
   },
   {
     title: 'Age',
-    body: 'You confirmed you are 18 or older. Simulated gambling is the kind of content app stores rate 17+. Do not play if that is not appropriate for you.',
+    body: 'You confirmed you are 18 or older. Apple rates apps with frequent simulated gambling 18+. Do not play if that is not appropriate for you.',
   },
   {
     title: 'Play responsibly',
-    body: 'Stop when it stops being fun. You can keep playing with the daily bonus, the hourly coin tray, and the daily wheel without buying anything. If spending on virtual coins is getting uncomfortable, stop and use the device settings to limit purchases.',
+    body: 'Stop when it stops being fun. You can keep playing with the daily bonus, the hourly coin tray, and the daily wheel without buying anything. If spending on virtual coins is getting uncomfortable, stop. Settings has a monthly spending limit, and it can turn purchases off. Lowering the limit works at once. Raising or removing it waits 24 hours. Your device settings can also block purchases.',
   },
   {
     title: 'Your data',

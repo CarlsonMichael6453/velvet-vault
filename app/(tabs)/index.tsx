@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { FEEDBACK_EMAIL } from '@/src/config';
 import { Card, CoinPill, Display, GhostButton, GoldButton, LegalLine, Muted, Screen, Wordmark } from '@/src/components/ui';
 import { VipBadge, VipFrame, tierOf } from '@/src/components/vip';
 import { DAILY_REWARDS, HOURLY_COINS, levelFromXp, levelTitle } from '@/src/data/economy';
@@ -58,9 +59,11 @@ export default function LobbyScreen() {
           <Pressable onPress={() => router.push('/settings')} hitSlop={8}>
             <Text style={{ color: theme.colors.gold, fontFamily: 'Outfit_600SemiBold' }}>Settings</Text>
           </Pressable>
-          <Pressable onPress={() => router.push('/feedback')} hitSlop={8}>
-            <Text style={{ color: theme.colors.muted, fontFamily: 'Outfit_500Medium', fontSize: 13 }}>Feedback</Text>
-          </Pressable>
+          {FEEDBACK_EMAIL ? (
+            <Pressable onPress={() => router.push('/feedback')} hitSlop={8}>
+              <Text style={{ color: theme.colors.muted, fontFamily: 'Outfit_500Medium', fontSize: 13 }}>Feedback</Text>
+            </Pressable>
+          ) : null}
         </View>
       </View>
 
