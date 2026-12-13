@@ -48,9 +48,8 @@ export default function RootLayout() {
   });
   const hydrated = useGame((state) => state.hydrated);
 
-  useEffect(() => {
-    if (error) throw error;
-  }, [error]);
+  // Failed web fonts fall back to the browser's default face.
+  const fontsReady = loaded || Boolean(error);
 
   useEffect(() => {
     if (useGame.persist.hasHydrated()) useGame.getState().setHydrated();
@@ -60,8 +59,8 @@ export default function RootLayout() {
   }, []);
 
   useEffect(() => {
-    if (loaded && hydrated) void SplashScreen.hideAsync();
-  }, [loaded, hydrated]);
+    if (fontsReady && hydrated) void SplashScreen.hideAsync();
+  }, [fontsReady, hydrated]);
 
   useEffect(() => {
     if (!hydrated || sessionNoted) return;
@@ -69,7 +68,7 @@ export default function RootLayout() {
     useGame.getState().bumpSession();
   }, [hydrated]);
 
-  if (!loaded || !hydrated) return <BootScreen />;
+  if (!fontsReady || !hydrated) return <BootScreen />;
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
