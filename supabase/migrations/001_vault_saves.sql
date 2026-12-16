@@ -1,7 +1,7 @@
 -- Velvet Vault cloud saves.
 -- One row per signed-in player. The anon key can only touch the signed-in user's row.
 --
--- Michael, to turn this on:
+-- To turn this on:
 -- 1. Create a project at https://supabase.com/dashboard.
 -- 2. Authentication → Providers → Email: leave Email enabled.
 --    For the easiest first test, turn OFF "Confirm email". Turn it back on before a public launch.

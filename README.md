@@ -72,10 +72,10 @@ No real lottery names, no real slot brands, no sweepstakes currency.
 
 ## App Store and Play Store, when you are ready
 
-This build is a playable Expo Go app, not a store binary. Michael will need:
+This build is a playable Expo Go app, not a store binary. KoiFlame Studios LLC will need:
 
 1. An Apple Developer account, and later a Google Play Console account.
-2. Bundle id `com.michaelcarlson.velvetvault` (change it in `app.json` if you want a different one).
+2. Bundle id `com.koiflame.velvetvault` for iOS and the same Android package name, both set in `app.json`.
 3. A development or production build: `npx expo run:ios` on a Mac, or [Expo Application Services](https://docs.expo.dev/eas/) (`eas build`) for iOS and Android in the cloud. Expo Go cannot ship to the App Store.
 4. **Age rating.** Answer the questionnaire for frequent/intense simulated gambling. Apple’s category lands at **17+**. The in-app gate is **18+**. Keep those aligned with counsel if a market wants 21+.
 5. **In-app purchases.** Create the consumable coin products and non-consumable theme products in App Store Connect and Play Console with the ids in `src/data/products.ts` (`coins.pocket`, `coins.stack`, `coins.chest`, `coins.royale`, `coins.emperor`, `theme.neon`, `theme.pharaoh`, `theme.dragon`, `theme.ocean`, `theme.cosmos`, `theme.diamond`). Replace `MockIAPService` with RevenueCat or StoreKit 2 / Play Billing. Restore must return owned themes.

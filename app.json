@@ -10,14 +10,14 @@
     "backgroundColor": "#12060c",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.michaelcarlson.velvetvault",
+      "bundleIdentifier": "com.koiflame.velvetvault",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "LSApplicationQueriesSchemes": ["mailto"]
       }
     },
     "android": {
-      "package": "com.michaelcarlson.velvetvault",
+      "package": "com.koiflame.velvetvault",
       "adaptiveIcon": {
         "backgroundColor": "#1A0A12",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
