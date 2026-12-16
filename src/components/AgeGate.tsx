@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { GoldButton, GhostButton, Muted } from '@/src/components/ui';
@@ -9,7 +8,7 @@ import { useGame } from '@/src/store/gameStore';
 
 export function AgeGate() {
   const confirmed = useGame((state) => state.save.ageConfirmed);
-  const [blocked, setBlocked] = useState(false);
+  const blocked = useGame((state) => state.save.ageBlocked);
   if (confirmed) return null;
   if (blocked) {
     return (
@@ -34,7 +33,7 @@ export function AgeGate() {
           void playSfx('unlock');
         }}
       />
-      <GhostButton label={AGE_GATE.deny} onPress={() => setBlocked(true)} />
+      <GhostButton label={AGE_GATE.deny} onPress={() => useGame.getState().denyAge()} />
     </View>
   );
 }

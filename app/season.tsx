@@ -6,7 +6,7 @@ import { celebrationTier, getProduct } from '@/src/data/products';
 import { seasonFor, seasonPassKey, seasonReward } from '@/src/data/live';
 import { formatCoins, todayKey } from '@/src/lib/format';
 import { playSfx } from '@/src/services/audio';
-import { iap } from '@/src/services/iap';
+import { checkout } from '@/src/services/checkout';
 import { useGame } from '@/src/store/gameStore';
 import { useTheme } from '@/src/theme/useTheme';
 import { useState } from 'react';
@@ -28,7 +28,7 @@ export default function SeasonScreen() {
   async function buyPass() {
     if (!product) return;
     setBusy(true);
-    const purchase = await iap.purchase(product.id);
+    const purchase = await checkout(product.id);
     setBusy(false);
     if (!purchase.ok) {
       setMessage(purchase.error ?? 'Mock purchase cancelled.');

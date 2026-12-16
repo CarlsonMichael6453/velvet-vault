@@ -11,6 +11,6 @@ export const COIN_DISCLAIMER = 'Virtual coins have no cash value. No cash out. 1
 export const RESPONSIBLE = [
   'Play for fun, and stop when it stops being fun.',
   'Coin purchases are optional. The daily bonus, hourly tray, and wheel are there so you can keep playing without paying.',
-  'Set your own limit before you buy a coin pack.',
+  'Set a monthly spending limit below before you buy anything. Lowering it works at once. Raising it waits a day.',
   'This is simulated gambling. Nothing in the vault can be turned into money or a prize.',
 ];

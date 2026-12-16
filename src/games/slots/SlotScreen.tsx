@@ -6,7 +6,7 @@ import Animated, { Easing, runOnJS, useAnimatedStyle, useSharedValue, withDelay,
 import { SymbolTile, Card, CoinPill, Display, GhostButton, GoldButton, LegalLine, Muted, Screen } from '@/src/components/ui';
 import { BigWin } from '@/src/components/fx';
 import { betOptions, getMachine } from '@/src/games/slots/machines';
-import { celebrationFor, evaluateSpin, spinGrid, type SpinEvaluation, type SymbolId } from '@/src/games/slots/engine';
+import { celebrationFor, evaluateSpin, scatterAward, spinGrid, type SpinEvaluation, type SymbolId } from '@/src/games/slots/engine';
 import { levelFromXp, maxBetForLevel, nextBetUnlock } from '@/src/data/economy';
 import { formatCoins } from '@/src/lib/format';
 import { mulberry32 } from '@/src/lib/random';
@@ -321,7 +321,7 @@ export function SlotScreen() {
                   .join('   ')}
               </Text>
             ))}
-            <Text style={[styles.payRow, { color: theme.colors.gold }]}>Vault ×3 pays 1× and 5 free spins at 2×. ×4 pays 4× and 6 spins. ×5 pays 12× and 8 spins at 3×.</Text>
+            <Text style={[styles.payRow, { color: theme.colors.gold }]}>{vaultRules(machine.freeSpinBonus)}</Text>
             <GoldButton label="Close" onPress={() => setPaytable(false)} />
           </Card>
         </View>
@@ -329,6 +329,12 @@ export function SlotScreen() {
       {celebration ? <BigWin tier={celebration.tier} amount={celebration.amount} theme={theme} onDone={dismissWin} /> : null}
     </Screen>
   );
+}
+
+/** The Vault (scatter) rules for a machine, read from the engine so the paytable never drifts from the math. */
+function vaultRules(freeSpinBonus: number): string {
+  const [three, four, five] = [3, 4, 5].map((count) => scatterAward(count, freeSpinBonus));
+  return `Vault ×3 pays ${three.payMult}× and ${three.spins} free spins at ${three.multiplier}×. ×4 pays ${four.payMult}× and ${four.spins} spins at ${four.multiplier}×. ×5 pays ${five.payMult}× and ${five.spins} spins at ${five.multiplier}×.`;
 }
 
 function ReelColumn({

@@ -10,7 +10,7 @@ import { SEASON_STYLE_IDS, seasonFor } from '@/src/data/live';
 import { getProduct } from '@/src/data/products';
 import { formatCoins, todayKey } from '@/src/lib/format';
 import { playSfx } from '@/src/services/audio';
-import { iap } from '@/src/services/iap';
+import { checkout } from '@/src/services/checkout';
 import { useGame } from '@/src/store/gameStore';
 import { BACKGROUNDS } from '@/src/theme/backgrounds';
 import { STYLES, type GameStyle } from '@/src/theme/styles';
@@ -37,7 +37,7 @@ export default function ThemesScreen() {
 
   async function buyIap(productId: string, label: string) {
     setBusy(productId);
-    const purchase = await iap.purchase(productId);
+    const purchase = await checkout(productId);
     setBusy(null);
     if (!purchase.ok) {
       setMessage(purchase.error ?? 'Mock purchase cancelled.');
