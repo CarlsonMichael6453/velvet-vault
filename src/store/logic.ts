@@ -17,8 +17,8 @@ import type { Product } from '@/src/data/products';
 import { scoreTickets, type DrawResult, type Ticket } from '@/src/games/lottery/draw';
 import { getScratchTicket } from '@/src/games/scratch/tickets';
 import { AD_DAILY_CAP, AD_REWARD, seasonFor, seasonById, seasonPassKey, seasonReward } from '@/src/data/live';
-import { formatCoins, shiftDay, todayKey } from '@/src/lib/format';
-import type { Clock, Notice, PendingDraw, PendingScratch, PendingWheel, SaveState, Stats } from '@/src/store/types';
+import { formatCoins, formatUsd, plural, shiftDay, todayKey } from '@/src/lib/format';
+import type { Clock, Notice, PendingDraw, PendingScratch, PendingWheel, SaveState, SpendLimitChange, Stats } from '@/src/store/types';
 import { emptyStats } from '@/src/store/types';
 
 export type Result = {
@@ -38,6 +38,7 @@ export function freshSave(): SaveState {
   return {
     version: 1,
     ageConfirmed: false,
+    ageBlocked: false,
     welcomed: false,
     coins: 0,
     xp: 0,
@@ -73,6 +74,10 @@ export function freshSave(): SaveState {
     seasonPremium: false,
     seasonFreeClaimed: [],
     seasonPremiumClaimed: [],
+    spendLimit: null,
+    spendLimitPending: null,
+    spendMonth: null,
+    spentThisMonth: 0,
   };
 }
 
@@ -83,6 +88,8 @@ export function hydrateSave(raw: Partial<SaveState> | undefined): SaveState {
     ...base,
     ...raw,
     version: 1,
+    ageBlocked: raw.ageBlocked === true,
+    ageConfirmed: raw.ageBlocked === true ? false : raw.ageConfirmed === true,
     settings: { ...base.settings, ...(raw.settings ?? {}) },
     stats: { ...base.stats, ...(raw.stats ?? {}) },
     missions: raw.missions?.progress ? raw.missions : base.missions,
@@ -103,7 +110,23 @@ export function hydrateSave(raw: Partial<SaveState> | undefined): SaveState {
     seasonPremium: raw.seasonPremium === true,
     seasonFreeClaimed: numberList(raw.seasonFreeClaimed),
     seasonPremiumClaimed: numberList(raw.seasonPremiumClaimed),
+    spendLimit: dollars(raw.spendLimit),
+    spendLimitPending: limitChange(raw.spendLimitPending),
+    spendMonth: typeof raw.spendMonth === 'string' ? raw.spendMonth : null,
+    spentThisMonth: dollars(raw.spentThisMonth) ?? 0,
   };
+}
+
+function dollars(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+function limitChange(value: unknown): SpendLimitChange | null {
+  if (!value || typeof value !== 'object') return null;
+  const { limit, activeAt } = value as { limit?: unknown; activeAt?: unknown };
+  if (typeof activeAt !== 'number' || !Number.isFinite(activeAt)) return null;
+  if (limit !== null && dollars(limit) === null) return null;
+  return { limit: limit as number | null, activeAt };
 }
 
 function numberList(value: unknown): number[] {
@@ -191,6 +214,7 @@ function withStats(save: SaveState, patch: Partial<Stats>): SaveState {
 }
 
 export function confirmAge(save: SaveState): Result {
+  if (save.ageBlocked) return fail(save, 'This device is closed to players under 18.');
   if (save.ageConfirmed && save.welcomed) return { ok: true, save, notices: [] };
   const grant = save.welcomed ? 0 : WELCOME_COINS;
   return {
@@ -199,6 +223,11 @@ export function confirmAge(save: SaveState): Result {
     notices: grant > 0 ? [{ title: 'Welcome to the vault', detail: `${formatCoins(grant)} Velvet Coins are on the house. They have no cash value.` }] : [],
     amount: grant,
   };
+}
+
+/** Remember an under-18 answer so a reload does not reopen the gate. */
+export function denyAge(save: SaveState): Result {
+  return { ok: true, save: { ...save, ageBlocked: true, ageConfirmed: false }, notices: [] };
 }
 
 export function resetSave(): SaveState {
@@ -630,6 +659,73 @@ export function restoreSeasonReceipt(save: SaveState, seasonId: string, today: s
     changed = true;
   }
   return { save: next, changed };
+}
+
+/** Raising or removing a spending limit waits this long. Lowering it works at once. */
+export const SPEND_LIMIT_COOL_OFF_MS = 24 * 60 * 60 * 1000;
+
+/** The cap in force at `now`, counting a raise whose cool-off has passed. */
+export function activeSpendLimit(save: SaveState, now: number): number | null {
+  const change = save.spendLimitPending;
+  if (change && now >= change.activeAt) return change.limit;
+  return save.spendLimit;
+}
+
+/** A raise or removal that has not taken effect yet. */
+export function waitingSpendLimit(save: SaveState, now: number): SpendLimitChange | null {
+  const change = save.spendLimitPending;
+  return change && now < change.activeAt ? change : null;
+}
+
+export function spentThisMonth(save: SaveState, today: string): number {
+  return save.spendMonth === today.slice(0, 7) ? save.spentThisMonth : 0;
+}
+
+export function setSpendLimit(save: SaveState, limit: number | null, clock = liveClock()): Result {
+  if (limit !== null && dollars(limit) === null) return fail(save, 'Choose a limit of $0 or more.');
+  const current = activeSpendLimit(save, clock.now);
+  const settled: SaveState = { ...save, spendLimit: current, spendLimitPending: null };
+  if (limit === current) {
+    const cancelled = waitingSpendLimit(save, clock.now) !== null;
+    const detail = current === 0 ? 'Purchases stay off.' : `Your ${formatUsd(current ?? 0)} limit stays.`;
+    return { ok: true, save: settled, notices: cancelled ? [{ title: 'Limit change cancelled', detail }] : [] };
+  }
+  if (limit !== null && (current === null || limit < current)) {
+    return {
+      ok: true,
+      save: { ...settled, spendLimit: limit },
+      notices: [{ title: 'Spending limit set', detail: limit === 0 ? 'Purchases are off, starting now.' : `${formatUsd(limit)} a month, starting now.` }],
+    };
+  }
+  const hours = Math.round(SPEND_LIMIT_COOL_OFF_MS / 3_600_000);
+  return {
+    ok: true,
+    save: { ...settled, spendLimitPending: { limit, activeAt: clock.now + SPEND_LIMIT_COOL_OFF_MS } },
+    notices: [
+      {
+        title: limit === null ? 'Limit removal requested' : 'Limit raise requested',
+        detail: `${limit === null ? 'Your limit comes off' : `Your limit moves to ${formatUsd(limit)}`} in ${plural(hours, 'hour')}. Until then, ${current === 0 ? 'purchases stay off' : `the ${formatUsd(current ?? 0)} limit stays`}.`,
+      },
+    ],
+  };
+}
+
+/** Refuses a purchase that would pass the player's monthly limit. Changes nothing. */
+export function checkSpend(save: SaveState, priceUsd: number, clock = liveClock()): Result {
+  const limit = activeSpendLimit(save, clock.now);
+  if (limit === null) return { ok: true, save, notices: [] };
+  if (limit === 0) return fail(save, 'Purchases are off. You can change this in Settings.');
+  const spent = spentThisMonth(save, clock.today);
+  if (spent + priceUsd > limit + 0.001) {
+    return fail(save, `That would pass your ${formatUsd(limit)} monthly limit. ${formatUsd(Math.max(0, limit - spent))} is left this month.`);
+  }
+  return { ok: true, save, notices: [] };
+}
+
+/** Counts a completed store purchase toward this month's spending. */
+export function recordSpend(save: SaveState, priceUsd: number, clock = liveClock()): SaveState {
+  const spent = spentThisMonth(save, clock.today) + priceUsd;
+  return { ...save, spendMonth: clock.today.slice(0, 7), spentThisMonth: Math.round(spent * 100) / 100 };
 }
 
 export function claimAd(save: SaveState, clock = liveClock()): Result {

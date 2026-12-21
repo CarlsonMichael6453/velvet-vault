@@ -54,6 +54,18 @@ export default function FeedbackScreen() {
     }
   }
 
+  if (!FEEDBACK_EMAIL) {
+    return (
+      <Screen scroll bottomInset back>
+        <View style={styles.header}>
+          <Display>Feedback</Display>
+        </View>
+        <Muted>Feedback is not open yet. Check back after the next update.</Muted>
+        <LegalLine />
+      </Screen>
+    );
+  }
+
   return (
     <Screen scroll bottomInset back>
       <View style={styles.header}>
